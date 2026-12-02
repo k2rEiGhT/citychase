@@ -1,0 +1,1827 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>シティチェイス - CITY CHASE</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #0b1120;
+      --road-dark: #1e293b;
+      --road-line: rgba(250, 204, 21, 0.25);
+    }
+
+    body {
+      font-family: 'M PLUS Rounded 1c', sans-serif;
+      background: radial-gradient(circle at 50% 0%, #1e293b 0%, #0b1120 70%);
+      color: #f8fafc;
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .font-display {
+      font-family: 'Orbitron', 'M PLUS Rounded 1c', sans-serif;
+    }
+
+    /* 盤面コンテナ（5x5ビル + 4x4交差点） */
+    .board-surface {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background-color: #162033;
+      border-radius: 1.25rem;
+      box-shadow:
+        0 20px 50px rgba(0, 0, 0, 0.65),
+        inset 0 0 0 2px rgba(148, 163, 184, 0.2);
+      overflow: hidden;
+    }
+
+    /* 道路のセンターライン（20%, 40%, 60%, 80%に配置） */
+    .road-h, .road-v {
+      position: absolute;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .road-h {
+      left: 4%;
+      right: 4%;
+      height: 2px;
+      border-top: 2px dashed var(--road-line);
+      transform: translateY(-50%);
+    }
+    .road-v {
+      top: 4%;
+      bottom: 4%;
+      width: 2px;
+      border-left: 2px dashed var(--road-line);
+      transform: translateX(-50%);
+    }
+
+    /* ビルグリッド */
+    .building-grid {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      grid-template-rows: repeat(5, 1fr);
+      z-index: 5;
+    }
+
+    .building-cell {
+      position: relative;
+      padding: 11%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 立体風ビル */
+    .building {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 0.55rem;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, filter 0.2s ease;
+      cursor: default;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .building-low {
+      background: linear-gradient(145deg, #475569 0%, #334155 60%, #1e293b 100%);
+      box-shadow:
+        0 5px 0 #0f172a,
+        0 8px 14px rgba(0, 0, 0, 0.5),
+        inset 0 1px 1px rgba(255, 255, 255, 0.22);
+    }
+
+    .building-tall {
+      background: linear-gradient(145deg, #64748b 0%, #475569 55%, #273549 100%);
+      box-shadow:
+        0 9px 0 #0f172a,
+        0 14px 20px rgba(0, 0, 0, 0.65),
+        inset 0 2px 2px rgba(255, 255, 255, 0.3);
+      transform: translateY(-3px);
+    }
+
+    /* ビルの屋上ディテール */
+    .building::before {
+      content: '';
+      position: absolute;
+      inset: 14%;
+      border-radius: 0.3rem;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background:
+        radial-gradient(circle at 25% 25%, rgba(253, 224, 71, 0.25) 1.5px, transparent 2px),
+        radial-gradient(circle at 75% 25%, rgba(253, 224, 71, 0.18) 1.5px, transparent 2px),
+        radial-gradient(circle at 25% 75%, rgba(148, 163, 184, 0.15) 1.5px, transparent 2px),
+        radial-gradient(circle at 75% 75%, rgba(253, 224, 71, 0.22) 1.5px, transparent 2px);
+      pointer-events: none;
+    }
+
+    .building-tall::after {
+      content: '';
+      position: absolute;
+      top: 10%;
+      right: 10%;
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: rgba(248, 113, 113, 0.75);
+      box-shadow: 0 0 6px rgba(248, 113, 113, 0.9);
+      pointer-events: none;
+    }
+
+    /* 選択可能ビル（犯人移動先） */
+    .building-selectable-criminal {
+      cursor: pointer;
+      box-shadow:
+        0 0 0 3px #f43f5e,
+        0 0 18px rgba(244, 63, 94, 0.65),
+        0 6px 0 #0f172a !important;
+      animation: pulseCriminal 1.4s infinite ease-in-out;
+    }
+    .building-selectable-criminal:hover {
+      transform: translateY(-6px) scale(1.05);
+    }
+
+    /* 選択可能ビル（警察捜索先） */
+    .building-selectable-search {
+      cursor: pointer;
+      box-shadow:
+        0 0 0 3px #f59e0b,
+        0 0 18px rgba(245, 158, 11, 0.7),
+        0 6px 0 #0f172a !important;
+      animation: pulseSearch 1.3s infinite ease-in-out;
+    }
+    .building-selectable-search:hover {
+      transform: translateY(-6px) scale(1.05);
+    }
+
+    /* ビル持ち上げアニメーション（捜索時） */
+    .building-lifting {
+      transform: translateY(-16px) scale(1.12) !important;
+      box-shadow:
+        0 22px 30px rgba(0, 0, 0, 0.75),
+        0 0 24px rgba(56, 189, 248, 0.8) !important;
+      z-index: 30;
+    }
+
+    @keyframes pulseCriminal {
+      0%, 100% { filter: brightness(1.05); }
+      50% { filter: brightness(1.3); }
+    }
+    @keyframes pulseSearch {
+      0%, 100% { filter: brightness(1.05); }
+      50% { filter: brightness(1.28); }
+    }
+
+    /* 交差点ノード */
+    .intersection-node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      z-index: 20;
+      width: 11.5%;
+      height: 11.5%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      transition: transform 0.2s ease, background-color 0.2s ease;
+    }
+
+    .intersection-dot {
+      width: 34%;
+      height: 34%;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.35);
+      border: 2px solid rgba(226, 232, 240, 0.25);
+      transition: all 0.2s ease;
+    }
+
+    .intersection-selectable {
+      cursor: pointer;
+    }
+    .intersection-selectable .intersection-dot {
+      width: 68%;
+      height: 68%;
+      background: rgba(56, 189, 248, 0.85);
+      border: 2px solid #e0f2fe;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.95);
+      animation: pulseMove 1.2s infinite ease-in-out;
+    }
+    .intersection-selectable:hover .intersection-dot {
+      transform: scale(1.2);
+      background: #7dd3fc;
+    }
+
+    @keyframes pulseMove {
+      0%, 100% { transform: scale(0.92); }
+      50% { transform: scale(1.12); }
+    }
+
+    /* ヘリコプター */
+    .heli-token {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.25s ease, box-shadow 0.25s ease;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.65);
+    }
+    .heli-token:hover {
+      transform: scale(1.12);
+    }
+    .heli-selected {
+      transform: scale(1.18) !important;
+      box-shadow: 0 0 0 3px #ffffff, 0 0 22px rgba(255, 255, 255, 0.85), 0 8px 18px rgba(0, 0, 0, 0.7) !important;
+      z-index: 25;
+    }
+    .heli-acted {
+      opacity: 0.58;
+      filter: grayscale(0.35);
+    }
+
+    .rotor-spin {
+      animation: spinRotor 1.6s linear infinite;
+      transform-origin: center;
+    }
+    .heli-acted .rotor-spin {
+      animation-duration: 5s;
+    }
+
+    @keyframes spinRotor {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* 痕跡コマ */
+    .trace-chip {
+      width: 58%;
+      height: 58%;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: clamp(0.6rem, 2vw, 0.85rem);
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55), inset 0 2px 3px rgba(255, 255, 255, 0.45);
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      z-index: 12;
+      animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .trace-yellow { background: linear-gradient(135deg, #fde047, #eab308); color: #422006; }
+    .trace-red    { background: linear-gradient(135deg, #fb7185, #e11d48); color: #ffffff; }
+    .trace-blue   { background: linear-gradient(135deg, #60a5fa, #2563eb); color: #ffffff; }
+
+    .trace-hidden-criminal {
+      opacity: 0.55;
+      border-style: dashed;
+      transform: scale(0.85);
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.3); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    /* サイレン発光（逮捕時） */
+    .siren-glow {
+      animation: sirenFlash 0.6s infinite alternate;
+    }
+    @keyframes sirenFlash {
+      0% { box-shadow: 0 0 25px rgba(239, 68, 68, 0.85); }
+      100% { box-shadow: 0 0 25px rgba(59, 130, 246, 0.85); }
+    }
+
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 9999px; }
+
+    /* ゲームボタンの立体スタイル */
+    .btn-game {
+      transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.15s ease;
+    }
+    .btn-game:active:not(:disabled) {
+      transform: translateY(2px);
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-start p-3 sm:p-5">
+
+  <!-- ヘッダー -->
+  <header class="w-full max-w-5xl flex items-center justify-between gap-2 mb-3 sm:mb-4">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-rose-500 via-amber-500 to-sky-500 flex items-center justify-center shadow-lg">
+        <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M3 21h18M5 21V7l6-4v18M13 21V11l6-3v13" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="font-display text-lg sm:text-2xl font-black tracking-wider bg-gradient-to-r from-sky-300 via-white to-rose-300 bg-clip-text text-transparent leading-tight">
+          CITY CHASE
+        </h1>
+        <p class="text-[11px] sm:text-xs text-slate-400 font-bold -mt-0.5">シティチェイス — 都市追跡ボードゲーム</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="btnSound" onclick="toggleSound()" class="btn-game px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow" title="効果音 ON/OFF">
+        <span id="soundIcon">🔊</span>
+        <span class="hidden sm:inline">効果音</span>
+      </button>
+      <button onclick="openRulesModal()" class="btn-game px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow">
+        <span>📖</span>
+        <span>ルール</span>
+      </button>
+      <button id="btnMenu" onclick="openSetupScreen()" class="hidden btn-game px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-rose-900/60 border border-slate-700 hover:border-rose-500/50 text-slate-200 text-xs sm:text-sm font-bold shadow">
+        タイトルへ
+      </button>
+    </div>
+  </header>
+
+  <!-- タイトル・モード選択画面 -->
+  <main id="setupScreen" class="w-full max-w-3xl my-auto py-2 sm:py-6">
+    <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-3xl p-5 sm:p-8 shadow-2xl">
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold mb-3">
+          <span>🚁 警察 3機</span>
+          <span class="text-slate-500">VS</span>
+          <span>🚗 犯人 1台</span>
+          <span class="text-slate-500">・</span>
+          <span>全11ラウンド</span>
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-white mb-2">ビル街の鬼ごっこ×かくれんぼ</h2>
+        <p class="text-sm text-slate-300 leading-relaxed max-w-xl mx-auto">
+          犯人はビルに潜伏しながら毎ターン痕跡を残して逃走。警察は3機のヘリコプターで痕跡を辿り、11ラウンド以内に逮捕を目指します！
+        </p>
+      </div>
+
+      <!-- モード選択カード -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
+        <button onclick="startGame('1p-police')" class="btn-game group text-left p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-sky-900/70 to-slate-800/90 hover:from-sky-800/80 hover:to-slate-800 border-2 border-sky-500/40 hover:border-sky-400 shadow-lg">
+          <div class="text-3xl mb-2 group-hover:scale-110 transition-transform inline-block">🚁</div>
+          <div class="text-xs font-bold text-sky-300 mb-0.5">1人プレイ</div>
+          <div class="text-lg font-extrabold text-white mb-1.5">警察で遊ぶ</div>
+          <p class="text-xs text-slate-300 leading-relaxed">3機のヘリを指揮して、逃走するCPU犯人を追い詰めよう。</p>
+        </button>
+
+        <button onclick="startGame('1p-criminal')" class="btn-game group text-left p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-rose-900/70 to-slate-800/90 hover:from-rose-800/80 hover:to-slate-800 border-2 border-rose-500/40 hover:border-rose-400 shadow-lg">
+          <div class="text-3xl mb-2 group-hover:scale-110 transition-transform inline-block">🚗</div>
+          <div class="text-xs font-bold text-rose-300 mb-0.5">1人プレイ</div>
+          <div class="text-lg font-extrabold text-white mb-1.5">犯人で遊ぶ</div>
+          <p class="text-xs text-slate-300 leading-relaxed">CPU警察の包囲網をかいくぐり、11ラウンド逃げ切ろう。</p>
+        </button>
+
+        <button onclick="startGame('2p-local')" class="btn-game group text-left p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-amber-900/60 to-slate-800/90 hover:from-amber-800/70 hover:to-slate-800 border-2 border-amber-500/40 hover:border-amber-400 shadow-lg">
+          <div class="text-3xl mb-2 group-hover:scale-110 transition-transform inline-block">📱</div>
+          <div class="text-xs font-bold text-amber-300 mb-0.5">2人対戦</div>
+          <div class="text-lg font-extrabold text-white mb-1.5">1台で対戦</div>
+          <p class="text-xs text-slate-300 leading-relaxed">目隠し画面付きで、犯人と警察を交互に操作して対決！</p>
+        </button>
+      </div>
+
+      <!-- 痕跡コマの色ガイド -->
+      <div class="bg-slate-800/60 border border-slate-700/70 rounded-2xl p-4 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs text-slate-300">
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 rounded-full trace-yellow inline-flex items-center justify-center font-extrabold text-[11px] border border-white/80">1</span>
+          <span><strong class="text-yellow-300">黄コマ</strong>：1ラウンド目の開始位置</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 rounded-full trace-red inline-flex items-center justify-center font-extrabold text-[11px] border border-white/80">6</span>
+          <span><strong class="text-rose-300">赤コマ</strong>：6ラウンド目の中間地点</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 rounded-full trace-blue inline-flex items-center justify-center font-extrabold text-[11px] border border-white/80">?</span>
+          <span><strong class="text-blue-300">青コマ</strong>：その他のラウンド</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ゲーム画面 -->
+  <main id="gameScreen" class="hidden w-full max-w-5xl flex flex-col lg:flex-row items-center lg:items-start justify-center gap-4 sm:gap-6">
+
+    <!-- 左側：ラウンドボード＋ゲーム盤面 -->
+    <section class="w-full max-w-[540px] flex flex-col gap-3">
+
+      <!-- ラウンドトラッカー（1〜11） -->
+      <div class="bg-slate-900/85 border border-slate-700/80 rounded-2xl px-3 py-2.5 shadow-lg">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-bold text-slate-400 tracking-wide">ROUND TRACK (全11ラウンド)</span>
+          <span id="roundLabel" class="text-xs font-extrabold text-sky-300">初期配置</span>
+        </div>
+        <div id="roundTrack" class="grid grid-cols-11 gap-1 sm:gap-1.5">
+          <!-- JSで1〜11を生成 -->
+        </div>
+      </div>
+
+      <!-- ステータスバナー -->
+      <div id="statusBanner" class="bg-slate-800/90 border border-slate-700 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-md">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="phaseIcon" class="text-2xl shrink-0">🚁</span>
+          <div class="min-w-0">
+            <div id="phaseTitle" class="text-sm sm:text-base font-extrabold text-white truncate">警察フェーズ</div>
+            <div id="phaseDesc" class="text-xs text-slate-300 leading-snug">ヘリコプターを配置してください</div>
+          </div>
+        </div>
+        <div id="bannerActionSlot" class="shrink-0"></div>
+      </div>
+
+      <!-- ゲーム盤面 -->
+      <div class="relative w-full">
+        <div id="boardSurface" class="board-surface">
+          <!-- 道路ライン -->
+          <div class="road-h" style="top: 20%;"></div>
+          <div class="road-h" style="top: 40%;"></div>
+          <div class="road-h" style="top: 60%;"></div>
+          <div class="road-h" style="top: 80%;"></div>
+          <div class="road-v" style="left: 20%;"></div>
+          <div class="road-v" style="left: 40%;"></div>
+          <div class="road-v" style="left: 60%;"></div>
+          <div class="road-v" style="left: 80%;"></div>
+
+          <!-- 犯人経路SVG（犯人視点・ゲーム終了時のみ表示） -->
+          <svg id="pathOverlay" class="absolute inset-0 w-full h-full pointer-events-none z-10" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+
+          <!-- 5x5 ビルグリッド -->
+          <div id="buildingGrid" class="building-grid"></div>
+
+          <!-- 4x4 交差点レイヤー -->
+          <div id="intersectionLayer" class="absolute inset-0 z-20 pointer-events-none"></div>
+        </div>
+
+        <!-- 2人プレイ用 目隠しカーテン -->
+        <div id="privacyOverlay" class="hidden absolute inset-0 z-40 rounded-[1.25rem] bg-slate-950/95 backdrop-blur-md border-2 border-slate-700 flex flex-col items-center justify-center p-6 text-center shadow-2xl">
+          <div id="privacyIcon" class="text-5xl mb-3">🙈</div>
+          <h3 id="privacyTitle" class="text-xl sm:text-2xl font-extrabold text-white mb-2">画面を隠して交代してください</h3>
+          <p id="privacyDesc" class="text-sm text-slate-300 mb-6 max-w-xs leading-relaxed"></p>
+          <button onclick="dismissPrivacyOverlay()" class="btn-game px-7 py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white font-extrabold text-base shadow-lg shadow-sky-500/25">
+            準備OK・画面を表示
+          </button>
+        </div>
+      </div>
+
+      <!-- 盤面下クイックアクション（警察初期配置・操作ガイドなど） -->
+      <div id="bottomControls" class="flex flex-wrap items-center justify-center gap-2.5 min-h-[44px]">
+        <!-- JSで動的に切替 -->
+      </div>
+    </section>
+
+    <!-- 右側：ヘリコプター状況＆捜査ログパネル -->
+    <aside class="w-full max-w-[540px] lg:w-80 flex flex-col gap-3">
+
+      <!-- ヘリコプター状態カード -->
+      <div class="bg-slate-900/85 border border-slate-700/80 rounded-2xl p-4 shadow-lg">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-extrabold text-slate-400 tracking-wider uppercase">POLICE UNITS (警察ヘリ)</h3>
+          <span id="heliRemainingBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">待機中</span>
+        </div>
+        <div id="heliPanel" class="grid grid-cols-3 lg:grid-cols-1 gap-2">
+          <!-- JSで3機分生成 -->
+        </div>
+      </div>
+
+      <!-- 発見済み痕跡サマリー -->
+      <div class="bg-slate-900/85 border border-slate-700/80 rounded-2xl p-4 shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-extrabold text-slate-400 tracking-wider uppercase">DISCOVERED TRACES</h3>
+          <span id="traceCountBadge" class="text-xs font-bold text-amber-300">0個発見</span>
+        </div>
+        <div id="traceSummary" class="flex flex-wrap gap-2 text-xs text-slate-400">
+          <span>まだ痕跡は見つかっていません</span>
+        </div>
+      </div>
+
+      <!-- 捜査ログ -->
+      <div class="bg-slate-900/85 border border-slate-700/80 rounded-2xl p-4 shadow-lg flex-1 flex flex-col">
+        <h3 class="text-xs font-extrabold text-slate-400 tracking-wider uppercase mb-2.5">CHASE LOG (捜査ログ)</h3>
+        <div id="logContainer" class="flex flex-col gap-1.5 max-h-48 lg:max-h-64 overflow-y-auto pr-1 text-xs">
+          <!-- ログ項目 -->
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- トースト通知（alert代替） -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 translate-y-4">
+    <div id="toastInner" class="px-5 py-3 rounded-2xl bg-slate-900/95 border border-slate-600 text-white font-bold text-sm shadow-2xl flex items-center gap-2.5 whitespace-nowrap">
+      <span id="toastIcon">✨</span>
+      <span id="toastText">メッセージ</span>
+    </div>
+  </div>
+
+  <!-- 結果モーダル -->
+  <div id="resultModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="resultCard" class="w-full max-w-md bg-slate-900 border-2 border-slate-600 rounded-3xl p-6 sm:p-7 text-center shadow-2xl">
+      <div id="resultEmoji" class="text-6xl mb-3">🚨</div>
+      <div id="resultBadge" class="inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2">GAME OVER</div>
+      <h2 id="resultTitle" class="text-2xl sm:text-3xl font-extrabold text-white mb-2">警察チームの勝利！</h2>
+      <p id="resultDesc" class="text-sm text-slate-300 leading-relaxed mb-6"></p>
+      <div class="flex flex-col sm:flex-row gap-2.5 justify-center">
+        <button onclick="closeResultModalToReview()" class="btn-game px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-sm">
+          盤面で経路を確認
+        </button>
+        <button onclick="restartSameMode()" class="btn-game px-5 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white font-extrabold text-sm shadow-lg">
+          もう1回遊ぶ
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ルールモーダル -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeRulesModal()">
+    <div class="w-full max-w-lg max-h-[85vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-extrabold text-white flex items-center gap-2">📖 シティチェイスのルール</h2>
+        <button onclick="closeRulesModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+      <div class="space-y-4 text-sm text-slate-300 leading-relaxed">
+        <div class="bg-slate-800/70 rounded-2xl p-3.5 border border-slate-700/60">
+          <h3 class="font-extrabold text-white mb-1">🎯 勝利条件</h3>
+          <ul class="list-disc pl-5 space-y-1">
+            <li><strong class="text-sky-300">警察の勝利</strong>：11ラウンド以内に犯人の隠れたビルを捜索して逮捕する、または犯人を移動不能（包囲）にする。</li>
+            <li><strong class="text-rose-300">犯人の勝利</strong>：11ラウンド終了まで見つからずに逃げ切る。</li>
+          </ul>
+        </div>
+
+        <div class="bg-slate-800/70 rounded-2xl p-3.5 border border-slate-700/60">
+          <h3 class="font-extrabold text-rose-300 mb-1">🚗 犯人フェーズ</h3>
+          <ul class="list-disc pl-5 space-y-1">
+            <li>1ラウンド目は25個のビルから好きな場所に隠れます。</li>
+            <li>2ラウンド目以降は、今いるビルの<strong>上下左右に隣接するビル</strong>へ1マス移動します（斜め不可）。</li>
+            <li>移動時にそのラウンドの<strong>痕跡コマ</strong>をビルに残します。<strong>一度通ったビルには二度と戻れません。</strong></li>
+          </ul>
+        </div>
+
+        <div class="bg-slate-800/70 rounded-2xl p-3.5 border border-slate-700/60">
+          <h3 class="font-extrabold text-sky-300 mb-1">🚁 警察フェーズ</h3>
+          <ul class="list-disc pl-5 space-y-1">
+            <li>ゲーム開始時、3機のヘリを好きな交差点（4×4）に配置します。</li>
+            <li>各ラウンド、3機のヘリそれぞれが<strong>「移動」または「捜索」のどちらか1回</strong>を行います。</li>
+            <li><strong>移動</strong>：上下左右の隣接交差点へ1マス移動（他ヘリと同じ場所には不可）。</li>
+            <li><strong>捜索</strong>：ヘリを囲む周囲4つのビルから1つを調べます。痕跡が見つかればビルの上に公開されます！</li>
+          </ul>
+        </div>
+
+        <div class="bg-slate-800/70 rounded-2xl p-3.5 border border-slate-700/60">
+          <h3 class="font-extrabold text-amber-300 mb-1">🔎 痕跡コマのヒント</h3>
+          <p>
+            <strong class="text-yellow-300">黄コマ＝1ラウンド目</strong>、
+            <strong class="text-rose-300">赤コマ＝6ラウンド目</strong>、
+            <strong class="text-blue-300">青コマ＝それ以外</strong>を示します。
+            色を手がかりに犯人の移動ルートを推理しましょう！
+          </p>
+        </div>
+      </div>
+      <div class="mt-5 text-center">
+        <button onclick="closeRulesModal()" class="btn-game px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-extrabold text-sm">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       効果音エンジン（Web Audio API・外部ファイル不要）
+       ========================================================================= */
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!soundEnabled) return null;
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, duration, type = 'sine', volume = 0.12, delay = 0) {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      try {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+        gain.gain.setValueAtTime(volume, ctx.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + delay);
+        osc.stop(ctx.currentTime + delay + duration);
+      } catch (e) {}
+    }
+
+    const SFX = {
+      click: () => playTone(520, 0.07, 'triangle', 0.08),
+      moveHeli: () => {
+        playTone(300, 0.09, 'sine', 0.1);
+        playTone(420, 0.1, 'sine', 0.09, 0.06);
+      },
+      moveCriminal: () => {
+        playTone(220, 0.11, 'triangle', 0.1);
+        playTone(180, 0.12, 'triangle', 0.08, 0.07);
+      },
+      searchEmpty: () => {
+        playTone(340, 0.09, 'sine', 0.09);
+        playTone(280, 0.12, 'sine', 0.08, 0.08);
+      },
+      traceFound: () => {
+        playTone(587, 0.12, 'triangle', 0.14, 0);
+        playTone(784, 0.14, 'triangle', 0.14, 0.09);
+        playTone(1046, 0.22, 'triangle', 0.14, 0.18);
+      },
+      arrest: () => {
+        playTone(660, 0.18, 'sawtooth', 0.1, 0);
+        playTone(880, 0.18, 'sawtooth', 0.1, 0.18);
+        playTone(660, 0.18, 'sawtooth', 0.1, 0.36);
+        playTone(880, 0.3, 'sawtooth', 0.1, 0.54);
+      },
+      escape: () => {
+        playTone(523, 0.15, 'triangle', 0.12, 0);
+        playTone(659, 0.15, 'triangle', 0.12, 0.14);
+        playTone(784, 0.15, 'triangle', 0.12, 0.28);
+        playTone(1046, 0.35, 'triangle', 0.14, 0.42);
+      }
+    };
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('soundIcon').textContent = soundEnabled ? '🔊' : '🔇';
+      if (soundEnabled) SFX.click();
+    }
+
+    /* =========================================================================
+       ゲーム定数・状態管理
+       ========================================================================= */
+    const MAX_ROUNDS = 11;
+    const GRID_SIZE = 5;       // 5x5 ビル
+    const INTER_SIZE = 4;      // 4x4 交差点
+
+    const HELI_CONFIG = [
+      { id: 0, name: 'ピンク1号', short: 'P1', color: '#ec4899', bg: 'from-pink-500 to-rose-600', ring: 'border-pink-300' },
+      { id: 1, name: 'グリーン2号', short: 'G2', color: '#10b981', bg: 'from-emerald-500 to-teal-600', ring: 'border-emerald-300' },
+      { id: 2, name: 'イエロー3号', short: 'Y3', color: '#f59e0b', bg: 'from-amber-400 to-orange-500', ring: 'border-amber-200' }
+    ];
+
+    const COL_LABELS = ['A', 'B', 'C', 'D', 'E'];
+
+    let state = null;
+    let toastTimer = null;
+    let aiBusy = false;
+
+    function getTraceType(round) {
+      if (round === 1) return 'yellow';
+      if (round === 6) return 'red';
+      return 'blue';
+    }
+
+    function coordName(r, c) {
+      return `${COL_LABELS[c]}${r + 1}`;
+    }
+
+    function createInitialState(mode) {
+      // 高層ビル10個、低層ビル15個をシャッフル
+      const heights = Array(10).fill('tall').concat(Array(15).fill('low'));
+      for (let i = heights.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [heights[i], heights[j]] = [heights[j], heights[i]];
+      }
+
+      const buildings = [];
+      for (let r = 0; r < GRID_SIZE; r++) {
+        buildings[r] = [];
+        for (let c = 0; c < GRID_SIZE; c++) {
+          buildings[r][c] = {
+            r, c,
+            height: heights[r * GRID_SIZE + c],
+            traceRound: null,       // 犯人が置いたラウンド（1〜11）
+            traceRevealed: false,   // 警察が発見済みか
+            lastEmptySearch: null   // 警察が最後に空と確認したラウンド
+          };
+        }
+      }
+
+      return {
+        mode, // '1p-police' | '1p-criminal' | '2p-local'
+        phase: 'setup-police', // 'setup-police' | 'criminal' | 'police' | 'gameover'
+        round: 0, // 0 = 初期配置, 1..11
+        buildings,
+        helicopters: HELI_CONFIG.map(cfg => ({
+          ...cfg,
+          r: null,
+          c: null,
+          acted: false
+        })),
+        selectedHeliId: null,
+        criminalPos: null,       // { r, c }
+        criminalPath: [],        // [{ r, c, round }, ...]
+        winner: null,            // 'police' | 'criminal'
+        winReason: '',
+        liftingCell: null,       // 'r,c' 捜索アニメーション中
+        privacyActive: false,
+        logs: []
+      };
+    }
+
+    /* =========================================================================
+       画面遷移・初期化
+       ========================================================================= */
+    function openSetupScreen() {
+      aiBusy = false;
+      document.getElementById('setupScreen').classList.remove('hidden');
+      document.getElementById('gameScreen').classList.add('hidden');
+      document.getElementById('btnMenu').classList.add('hidden');
+      document.getElementById('resultModal').classList.add('hidden');
+      document.getElementById('privacyOverlay').classList.add('hidden');
+    }
+
+    function startGame(mode) {
+      SFX.click();
+      aiBusy = false;
+      state = createInitialState(mode);
+
+      document.getElementById('setupScreen').classList.add('hidden');
+      document.getElementById('gameScreen').classList.remove('hidden');
+      document.getElementById('btnMenu').classList.remove('hidden');
+      document.getElementById('resultModal').classList.add('hidden');
+      document.getElementById('privacyOverlay').classList.add('hidden');
+
+      addLog('システム', 'ゲーム開始！3機の警察ヘリを配置します。', 'info');
+
+      // 1人プレイ（犯人）の場合、CPU警察が自動でバランスよく初期配置
+      if (mode === '1p-criminal') {
+        autoPlacePoliceOptimal();
+        startCriminalPhase(1);
+      } else {
+        renderAll();
+      }
+    }
+
+    function restartSameMode() {
+      if (!state) return;
+      startGame(state.mode);
+    }
+
+    /* =========================================================================
+       ヘルパー関数（盤面ロジック）
+       ========================================================================= */
+    function isPoliceHuman() {
+      return state.mode === '1p-police' || state.mode === '2p-local';
+    }
+
+    function isCriminalHuman() {
+      return state.mode === '1p-criminal' || state.mode === '2p-local';
+    }
+
+    function shouldShowCriminalInfo() {
+      if (state.phase === 'gameover') return true;
+      if (state.mode === '1p-criminal') return true;
+      if (state.mode === '2p-local' && state.phase === 'criminal' && !state.privacyActive) return true;
+      return false;
+    }
+
+    function getHeliAt(ir, ic) {
+      return state.helicopters.find(h => h.r === ir && h.c === ic) || null;
+    }
+
+    function getAdjacentIntersections(ir, ic) {
+      const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+      const res = [];
+      for (const [dr, dc] of dirs) {
+        const nr = ir + dr, nc = ic + dc;
+        if (nr >= 0 && nr < INTER_SIZE && nc >= 0 && nc < INTER_SIZE) {
+          if (!getHeliAt(nr, nc)) res.push({ r: nr, c: nc });
+        }
+      }
+      return res;
+    }
+
+    function getSurroundingBuildings(ir, ic) {
+      return [
+        { r: ir, c: ic },
+        { r: ir, c: ic + 1 },
+        { r: ir + 1, c: ic },
+        { r: ir + 1, c: ic + 1 }
+      ];
+    }
+
+    function getValidCriminalMoves() {
+      if (state.round === 1) {
+        const all = [];
+        for (let r = 0; r < GRID_SIZE; r++) {
+          for (let c = 0; c < GRID_SIZE; c++) {
+            all.push({ r, c });
+          }
+        }
+        return all;
+      }
+      if (!state.criminalPos) return [];
+      const { r, c } = state.criminalPos;
+      const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+      const moves = [];
+      for (const [dr, dc] of dirs) {
+        const nr = r + dr, nc = c + dc;
+        if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE) {
+          if (state.buildings[nr][nc].traceRound === null) {
+            moves.push({ r: nr, c: nc });
+          }
+        }
+      }
+      return moves;
+    }
+
+    function manhattan(r1, c1, r2, c2) {
+      return Math.abs(r1 - r2) + Math.abs(c1 - c2);
+    }
+
+    // ビル(br, bc)と交差点(ir, ic)の距離（隣接なら0）
+    function buildingToInterDist(br, bc, ir, ic) {
+      const dr = br < ir ? ir - br : (br > ir + 1 ? br - (ir + 1) : 0);
+      const dc = bc < ic ? ic - bc : (bc > ic + 1 ? bc - (ic + 1) : 0);
+      return dr + dc;
+    }
+
+    /* =========================================================================
+       初期配置（警察ヘリ3機）
+       ========================================================================= */
+    function handleSetupIntersectionClick(ir, ic) {
+      if (state.phase !== 'setup-police') return;
+      const existing = getHeliAt(ir, ic);
+      if (existing) {
+        // クリックで配置解除
+        existing.r = null;
+        existing.c = null;
+        SFX.click();
+        renderAll();
+        return;
+      }
+      const nextUnplaced = state.helicopters.find(h => h.r === null);
+      if (!nextUnplaced) return;
+      nextUnplaced.r = ir;
+      nextUnplaced.c = ic;
+      SFX.moveHeli();
+      renderAll();
+    }
+
+    function randomizePoliceSetup() {
+      if (state.phase !== 'setup-police') return;
+      const all = [];
+      for (let r = 0; r < INTER_SIZE; r++) {
+        for (let c = 0; c < INTER_SIZE; c++) all.push({ r, c });
+      }
+      for (let i = all.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [all[i], all[j]] = [all[j], all[i]];
+      }
+      state.helicopters.forEach((h, idx) => {
+        h.r = all[idx].r;
+        h.c = all[idx].c;
+      });
+      SFX.moveHeli();
+      renderAll();
+    }
+
+    function autoPlacePoliceOptimal() {
+      // 全体をバランスよくカバーする初期配置パターンからランダム選択
+      const presets = [
+        [{r:0,c:0}, {r:1,c:3}, {r:3,c:1}],
+        [{r:0,c:3}, {r:1,c:0}, {r:3,c:2}],
+        [{r:0,c:1}, {r:2,c:3}, {r:3,c:0}],
+        [{r:0,c:2}, {r:2,c:0}, {r:3,c:3}],
+        [{r:0,c:0}, {r:2,c:2}, {r:0,c:3}]
+      ];
+      const chosen = presets[Math.floor(Math.random() * presets.length)];
+      state.helicopters.forEach((h, i) => {
+        h.r = chosen[i].r;
+        h.c = chosen[i].c;
+      });
+      addLog('警察', '3機のヘリコプターが配置につきました。', 'police');
+    }
+
+    function confirmPoliceSetup() {
+      if (state.helicopters.some(h => h.r === null)) {
+        showToast('⚠️', '3機すべてを交差点に配置してください');
+        return;
+      }
+      SFX.click();
+      addLog('警察', '初期配置が完了！追跡を開始します。', 'police');
+      startCriminalPhase(1);
+    }
+
+    /* =========================================================================
+       フェーズ進行：犯人フェーズ
+       ========================================================================= */
+    function startCriminalPhase(roundNum) {
+      state.round = roundNum;
+      state.phase = 'criminal';
+      state.selectedHeliId = null;
+
+      // 移動可能かチェック（包囲判定）
+      const validMoves = getValidCriminalMoves();
+      if (validMoves.length === 0) {
+        endGame('police', `ラウンド${roundNum}で犯人は逃げ場を失いました（包囲逮捕）！`);
+        return;
+      }
+
+      if (state.mode === '2p-local') {
+        showPrivacyOverlay(
+          '🚗',
+          `ラウンド ${roundNum}：犯人フェーズ`,
+          '警察は画面を見ないでください。端末を犯人プレイヤーに渡してください。'
+        );
+      } else if (state.mode === '1p-police') {
+        renderAll();
+        runCpuCriminalTurn();
+      } else {
+        renderAll();
+      }
+    }
+
+    function executeCriminalMove(r, c) {
+      const cell = state.buildings[r][c];
+      cell.traceRound = state.round;
+      state.criminalPos = { r, c };
+      state.criminalPath.push({ r, c, round: state.round });
+      SFX.moveCriminal();
+
+      if (state.mode === '1p-criminal') {
+        addLog('犯人', `R${state.round}: ビル ${coordName(r, c)} に潜伏しました。`, 'criminal');
+      } else {
+        addLog('犯人', `R${state.round}: 犯人がどこかのビルへ移動しました。`, 'criminal');
+      }
+
+      startPolicePhase();
+    }
+
+    /* =========================================================================
+       フェーズ進行：警察フェーズ
+       ========================================================================= */
+    function startPolicePhase() {
+      state.phase = 'police';
+      state.helicopters.forEach(h => h.acted = false);
+      state.selectedHeliId = null;
+
+      if (state.mode === '2p-local') {
+        showPrivacyOverlay(
+          '🚁',
+          `ラウンド ${state.round}：警察フェーズ`,
+          '犯人の潜伏が完了しました。端末を警察プレイヤーに渡してください。'
+        );
+      } else if (state.mode === '1p-criminal') {
+        renderAll();
+        runCpuPoliceTurn();
+      } else {
+        // 最初のヘリを自動選択して操作しやすく
+        state.selectedHeliId = 0;
+        renderAll();
+      }
+    }
+
+    function selectHeli(heliId) {
+      if (state.phase !== 'police' || aiBusy) return;
+      if (!isPoliceHuman()) return;
+      const h = state.helicopters[heliId];
+      if (h.acted) {
+        showToast('✓', `${h.name}はこのラウンド行動済みです`);
+        return;
+      }
+      state.selectedHeliId = (state.selectedHeliId === heliId) ? null : heliId;
+      SFX.click();
+      renderAll();
+    }
+
+    function executeHeliMove(heliId, nr, nc) {
+      const h = state.helicopters[heliId];
+      h.r = nr;
+      h.c = nc;
+      h.acted = true;
+      state.selectedHeliId = null;
+      SFX.moveHeli();
+      addLog('警察', `R${state.round}: ${h.name}が交差点へ移動しました。`, 'police');
+      afterHeliAction();
+    }
+
+    function executeHeliSearch(heliId, br, bc, onComplete) {
+      const h = state.helicopters[heliId];
+      const cell = state.buildings[br][bc];
+      h.acted = true;
+      state.selectedHeliId = null;
+      state.liftingCell = `${br},${bc}`;
+      renderAll();
+
+      setTimeout(() => {
+        state.liftingCell = null;
+
+        // 1. 犯人発見（逮捕！）
+        if (state.criminalPos && state.criminalPos.r === br && state.criminalPos.c === bc) {
+          cell.traceRevealed = true;
+          addLog('警察', `R${state.round}: ${h.name}が ${coordName(br, bc)} で犯人を発見・逮捕！`, 'alert');
+          endGame('police', `ラウンド${state.round}、${h.name}がビル ${coordName(br, bc)} に潜伏していた犯人を逮捕しました！`);
+          if (onComplete) onComplete(true);
+          return;
+        }
+
+        // 2. 痕跡発見
+        if (cell.traceRound !== null) {
+          cell.traceRevealed = true;
+          const type = getTraceType(cell.traceRound);
+          const colorJp = type === 'yellow' ? '黄コマ（R1開始地点）' : type === 'red' ? '赤コマ（R6中間地点）' : '青コマ';
+          SFX.traceFound();
+          showToast('🔎', `${coordName(br, bc)} で痕跡【${colorJp}】を発見！`);
+          addLog('警察', `R${state.round}: ${h.name}が ${coordName(br, bc)} で【${colorJp}】を発見！`, 'trace');
+        } else {
+          // 3. 異常なし
+          cell.lastEmptySearch = state.round;
+          SFX.searchEmpty();
+          showToast('🏢', `${coordName(br, bc)} は異常なし`);
+          addLog('警察', `R${state.round}: ${h.name}が ${coordName(br, bc)} を捜索 → 異常なし。`, 'police');
+        }
+
+        afterHeliAction();
+        if (onComplete) onComplete(false);
+      }, 380);
+    }
+
+    function afterHeliAction() {
+      if (state.phase === 'gameover') return;
+
+      const nextReady = state.helicopters.find(h => !h.acted);
+      if (nextReady) {
+        if (isPoliceHuman()) {
+          state.selectedHeliId = nextReady.id;
+        }
+        renderAll();
+      } else {
+        // 全3機行動終了 → ラウンド終了判定
+        if (state.round >= MAX_ROUNDS) {
+          endGame('criminal', '犯人は11ラウンドすべてを逃げ切りました！完全逃走に成功！');
+        } else {
+          renderAll();
+          setTimeout(() => {
+            if (state && state.phase === 'police') {
+              startCriminalPhase(state.round + 1);
+            }
+          }, 550);
+        }
+      }
+    }
+
+    function endGame(winner, reason) {
+      state.phase = 'gameover';
+      state.winner = winner;
+      state.winReason = reason;
+      aiBusy = false;
+
+      if (winner === 'police') {
+        SFX.arrest();
+      } else {
+        SFX.escape();
+      }
+
+      renderAll();
+      setTimeout(() => showResultModal(), 450);
+    }
+
+    /* =========================================================================
+       CPU AI ロジック（犯人AI & 警察AI）
+       ========================================================================= */
+    function countReachableCells(startR, startC, blockedKey) {
+      const visited = new Set([`${startR},${startC}`, blockedKey]);
+      const queue = [[startR, startC]];
+      let count = 0;
+      while (queue.length > 0) {
+        const [r, c] = queue.shift();
+        count++;
+        for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+          const nr = r + dr, nc = c + dc;
+          const key = `${nr},${nc}`;
+          if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE && !visited.has(key)) {
+            if (state.buildings[nr][nc].traceRound === null) {
+              visited.add(key);
+              queue.push([nr, nc]);
+            }
+          }
+        }
+      }
+      return count;
+    }
+
+    function runCpuCriminalTurn() {
+      aiBusy = true;
+      renderAll();
+
+      setTimeout(() => {
+        if (!state || state.phase !== 'criminal') { aiBusy = false; return; }
+        const moves = getValidCriminalMoves();
+        if (moves.length === 0) {
+          aiBusy = false;
+          endGame('police', `ラウンド${state.round}で犯人は移動先を失い、包囲逮捕されました！`);
+          return;
+        }
+
+        const remainingRounds = MAX_ROUNDS - state.round;
+        let scored = moves.map(m => {
+          // 最も近いヘリとの距離（0 = 今すぐ捜索されうる隣接ビル！）
+          let minHeliDist = 99;
+          let sumHeliDist = 0;
+          for (const h of state.helicopters) {
+            const d = buildingToInterDist(m.r, m.c, h.r, h.c);
+            if (d < minHeliDist) minHeliDist = d;
+            sumHeliDist += d;
+          }
+
+          // 到達可能な空きビル数（袋小路回避）
+          const reachable = countReachableCells(m.r, m.c, `${m.r},${m.c}`);
+          let score = 0;
+
+          // ヘリの直下（隣接ビル）は極力避ける
+          if (minHeliDist === 0) score -= 45;
+          else if (minHeliDist === 1) score += 12;
+          else score += 22;
+
+          score += sumHeliDist * 2.5;
+
+          // 残りラウンド分以上の空きスペースがない袋小路は大きく減点
+          if (reachable < remainingRounds + 1) {
+            score -= (remainingRounds + 1 - reachable) * 18;
+          } else {
+            score += Math.min(reachable, 12) * 1.5;
+          }
+
+          // 適度なランダム性で読まれにくくする
+          score += Math.random() * 8;
+          return { ...m, score };
+        });
+
+        scored.sort((a, b) => b.score - a.score);
+        // 上位候補から選択
+        const choice = scored[0];
+        aiBusy = false;
+        executeCriminalMove(choice.r, choice.c);
+      }, 650);
+    }
+
+    // 警察CPU：発見済み痕跡と空捜索から犯人の現在位置スコアを推定
+    function computePoliceSuspectScores() {
+      const scores = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(10));
+
+      let yellowPos = null;
+      let redPos = null;
+      const blueTraces = [];
+
+      for (let r = 0; r < GRID_SIZE; r++) {
+        for (let c = 0; c < GRID_SIZE; c++) {
+          const b = state.buildings[r][c];
+          if (b.traceRevealed) {
+            scores[r][c] = -999; // 既に痕跡がある場所には犯人は二度と戻らない
+            const t = getTraceType(b.traceRound);
+            if (t === 'yellow') yellowPos = { r, c };
+            else if (t === 'red') redPos = { r, c };
+            else blueTraces.push({ r, c });
+          } else if (b.lastEmptySearch !== null) {
+            // 直近で空だった場所は確率が下がる（ただしターン経過で復活しうる）
+            const age = state.round - b.lastEmptySearch;
+            if (age === 0) scores[r][c] = -500;
+            else if (age === 1) scores[r][c] -= 4;
+            else scores[r][c] -= 1;
+          }
+        }
+      }
+
+      for (let r = 0; r < GRID_SIZE; r++) {
+        for (let c = 0; c < GRID_SIZE; c++) {
+          if (scores[r][c] < -100) continue;
+
+          // 黄コマ（R1）からの距離整合性（最大 round-1 歩、かつ偶奇一致！）
+          if (yellowPos) {
+            const d = manhattan(r, c, yellowPos.r, yellowPos.c);
+            const steps = state.round - 1;
+            if (d > steps || (d % 2) !== (steps % 2)) {
+              scores[r][c] -= 30; // 論理的に現在地になり得ない
+            } else {
+              scores[r][c] += 18;
+            }
+          }
+
+          // 赤コマ（R6）からの距離整合性（R6以降）
+          if (redPos && state.round >= 6) {
+            const d = manhattan(r, c, redPos.r, redPos.c);
+            const steps = state.round - 6;
+            if (d > steps || (d % 2) !== (steps % 2)) {
+              scores[r][c] -= 40;
+            } else {
+              scores[r][c] += 28;
+            }
+          }
+
+          // 青コマ（いずれかの過去ラウンド）の周辺は怪しい
+          for (const bt of blueTraces) {
+            const d = manhattan(r, c, bt.r, bt.c);
+            if (d === 1) scores[r][c] += 9;
+            else if (d === 2) scores[r][c] += 4;
+          }
+
+          // まだ一度も調べていないビルには少しボーナス
+          if (state.buildings[r][c].lastEmptySearch === null) {
+            scores[r][c] += 5;
+          }
+
+          scores[r][c] += Math.random() * 4;
+        }
+      }
+
+      return scores;
+    }
+
+    function runCpuPoliceTurn() {
+      aiBusy = true;
+      renderAll();
+
+      const actNextHeli = (index) => {
+        if (!state || state.phase !== 'police') { aiBusy = false; return; }
+        if (index >= state.helicopters.length) {
+          aiBusy = false;
+          return;
+        }
+
+        const h = state.helicopters[index];
+        state.selectedHeliId = h.id;
+        renderAll();
+
+        setTimeout(() => {
+          if (!state || state.phase !== 'police') { aiBusy = false; return; }
+          const scores = computePoliceSuspectScores();
+          const surrounding = getSurroundingBuildings(h.r, h.c)
+            .filter(b => !state.buildings[b.r][b.c].traceRevealed && state.buildings[b.r][b.c].lastEmptySearch !== state.round);
+
+          // 周囲4ビルの最高スコア
+          let bestSearch = null;
+          for (const b of surrounding) {
+            const sc = scores[b.r][b.c];
+            if (!bestSearch || sc > bestSearch.score) {
+              bestSearch = { ...b, score: sc };
+            }
+          }
+
+          // 全体で最も怪しいビルを探す
+          let globalBest = null;
+          for (let r = 0; r < GRID_SIZE; r++) {
+            for (let c = 0; c < GRID_SIZE; c++) {
+              if (scores[r][c] > -100 && (!globalBest || scores[r][c] > globalBest.score)) {
+                globalBest = { r, c, score: scores[r][c] };
+              }
+            }
+          }
+
+          const adjMoves = getAdjacentIntersections(h.r, h.c);
+
+          // 周囲に十分怪しいビルがあれば捜索、そうでなければ怪しい方向へ移動
+          const shouldSearch = bestSearch && (
+            adjMoves.length === 0 ||
+            bestSearch.score >= (globalBest ? globalBest.score - 9 : 0) ||
+            (state.round <= 2 && bestSearch.score > 5)
+          );
+
+          if (shouldSearch) {
+            executeHeliSearch(h.id, bestSearch.r, bestSearch.c, (gameEnded) => {
+              if (!gameEnded) {
+                setTimeout(() => actNextHeli(index + 1), 350);
+              } else {
+                aiBusy = false;
+              }
+            });
+          } else if (adjMoves.length > 0 && globalBest) {
+            // globalBestに近づき、かつ他のヘリと離れ気味の交差点を選ぶ
+            let bestMove = adjMoves[0];
+            let bestMoveScore = -999;
+            for (const m of adjMoves) {
+              const distToTarget = buildingToInterDist(globalBest.r, globalBest.c, m.r, m.c);
+              let otherHeliPenalty = 0;
+              for (const oh of state.helicopters) {
+                if (oh.id !== h.id) {
+                  if (manhattan(m.r, m.c, oh.r, oh.c) <= 1) otherHeliPenalty += 2.5;
+                }
+              }
+              const ms = -distToTarget * 5 - otherHeliPenalty + Math.random() * 1.5;
+              if (ms > bestMoveScore) {
+                bestMoveScore = ms;
+                bestMove = m;
+              }
+            }
+            executeHeliMove(h.id, bestMove.r, bestMove.c);
+            setTimeout(() => actNextHeli(index + 1), 450);
+          } else if (bestSearch) {
+            executeHeliSearch(h.id, bestSearch.r, bestSearch.c, (gameEnded) => {
+              if (!gameEnded) setTimeout(() => actNextHeli(index + 1), 350);
+              else aiBusy = false;
+            });
+          } else {
+            h.acted = true;
+            afterHeliAction();
+            setTimeout(() => actNextHeli(index + 1), 300);
+          }
+        }, 420);
+      };
+
+      setTimeout(() => actNextHeli(0), 400);
+    }
+
+    /* =========================================================================
+       ユーザー入力ハンドラ
+       ========================================================================= */
+    function onBuildingClick(r, c) {
+      if (!state || aiBusy || state.privacyActive) return;
+
+      // 犯人フェーズ（人間が犯人）
+      if (state.phase === 'criminal' && isCriminalHuman()) {
+        const valid = getValidCriminalMoves();
+        if (valid.some(m => m.r === r && m.c === c)) {
+          executeCriminalMove(r, c);
+        }
+        return;
+      }
+
+      // 警察フェーズ（人間が警察＆ヘリ選択中）
+      if (state.phase === 'police' && isPoliceHuman() && state.selectedHeliId !== null) {
+        const h = state.helicopters[state.selectedHeliId];
+        if (h.acted) return;
+        const surr = getSurroundingBuildings(h.r, h.c);
+        if (surr.some(b => b.r === r && b.c === c)) {
+          if (state.buildings[r][c].traceRevealed) {
+            showToast('ℹ️', 'このビルは痕跡発見済みです（犯人は戻れません）');
+            return;
+          }
+          executeHeliSearch(h.id, r, c);
+        }
+      }
+    }
+
+    function onIntersectionClick(ir, ic) {
+      if (!state || aiBusy || state.privacyActive) return;
+
+      if (state.phase === 'setup-police') {
+        handleSetupIntersectionClick(ir, ic);
+        return;
+      }
+
+      if (state.phase === 'police' && isPoliceHuman()) {
+        const heliHere = getHeliAt(ir, ic);
+        if (heliHere) {
+          selectHeli(heliHere.id);
+          return;
+        }
+        if (state.selectedHeliId !== null) {
+          const h = state.helicopters[state.selectedHeliId];
+          if (!h.acted) {
+            const adj = getAdjacentIntersections(h.r, h.c);
+            if (adj.some(m => m.r === ir && m.c === ic)) {
+              executeHeliMove(h.id, ir, ic);
+            }
+          }
+        }
+      }
+    }
+
+    /* =========================================================================
+       目隠し画面（2人対戦用）
+       ========================================================================= */
+    function showPrivacyOverlay(icon, title, desc) {
+      state.privacyActive = true;
+      renderAll();
+      document.getElementById('privacyIcon').textContent = icon;
+      document.getElementById('privacyTitle').textContent = title;
+      document.getElementById('privacyDesc').textContent = desc;
+      document.getElementById('privacyOverlay').classList.remove('hidden');
+    }
+
+    function dismissPrivacyOverlay() {
+      SFX.click();
+      state.privacyActive = false;
+      document.getElementById('privacyOverlay').classList.add('hidden');
+      if (state.phase === 'police') {
+        const firstReady = state.helicopters.find(h => !h.acted);
+        if (firstReady) state.selectedHeliId = firstReady.id;
+      }
+      renderAll();
+    }
+
+    /* =========================================================================
+       描画ロジック
+       ========================================================================= */
+    function renderAll() {
+      if (!state) return;
+      renderRoundTrack();
+      renderStatusBanner();
+      renderBoard();
+      renderBottomControls();
+      renderHeliPanel();
+      renderTraceSummary();
+      renderLogs();
+    }
+
+    function renderRoundTrack() {
+      const container = document.getElementById('roundTrack');
+      const label = document.getElementById('roundLabel');
+      label.textContent = state.round === 0 ? '初期配置' : `ROUND ${state.round} / ${MAX_ROUNDS}`;
+
+      let html = '';
+      for (let i = 1; i <= MAX_ROUNDS; i++) {
+        const type = getTraceType(i);
+        const isCurrent = state.round === i;
+        const isPast = state.round > i;
+
+        let colorCls = type === 'yellow'
+          ? 'bg-yellow-400 text-yellow-950 border-yellow-200'
+          : type === 'red'
+          ? 'bg-rose-500 text-white border-rose-300'
+          : 'bg-blue-500 text-white border-blue-300';
+
+        let opacityCls = isCurrent
+          ? 'ring-2 ring-white scale-110 shadow-lg z-10'
+          : isPast
+          ? 'opacity-40'
+          : 'opacity-80';
+
+        html += `
+          <div class="aspect-square rounded-full border flex items-center justify-center text-[10px] sm:text-xs font-extrabold transition-all ${colorCls} ${opacityCls}" title="ラウンド${i}">
+            ${i}
+          </div>
+        `;
+      }
+      container.innerHTML = html;
+    }
+
+    function renderStatusBanner() {
+      const iconEl = document.getElementById('phaseIcon');
+      const titleEl = document.getElementById('phaseTitle');
+      const descEl = document.getElementById('phaseDesc');
+      const slotEl = document.getElementById('bannerActionSlot');
+      const bannerEl = document.getElementById('statusBanner');
+
+      slotEl.innerHTML = '';
+      bannerEl.classList.remove('siren-glow', 'border-rose-500', 'border-sky-500', 'border-emerald-500');
+
+      if (state.phase === 'setup-police') {
+        const placedCount = state.helicopters.filter(h => h.r !== null).length;
+        iconEl.textContent = '🚁';
+        titleEl.textContent = `警察ヘリの初期配置（${placedCount} / 3機）`;
+        descEl.textContent = placedCount < 3
+          ? '盤面上の交差点（丸印）をタップしてヘリを配置してください'
+          : '3機配置完了！「ゲーム開始」を押してください';
+        bannerEl.classList.add('border-sky-500');
+      } else if (state.phase === 'criminal') {
+        iconEl.textContent = '🚗';
+        bannerEl.classList.add('border-rose-500');
+        if (!isCriminalHuman()) {
+          titleEl.textContent = `ラウンド${state.round}：犯人フェーズ（CPU）`;
+          descEl.textContent = '犯人が次の潜伏先を選んでいます…';
+        } else {
+          titleEl.textContent = `ラウンド${state.round}：犯人フェーズ`;
+          descEl.textContent = state.round === 1
+            ? '好きなビルを1つ選んで潜伏してください'
+            : '赤く光る隣接ビルを選んで移動してください';
+        }
+      } else if (state.phase === 'police') {
+        iconEl.textContent = '🚁';
+        bannerEl.classList.add('border-sky-500');
+        const rem = state.helicopters.filter(h => !h.acted).length;
+        if (!isPoliceHuman()) {
+          titleEl.textContent = `ラウンド${state.round}：警察フェーズ（CPU）`;
+          descEl.textContent = `CPU警察が捜索・移動中…（残り${rem}機）`;
+        } else if (state.selectedHeliId !== null) {
+          const h = state.helicopters[state.selectedHeliId];
+          titleEl.textContent = `${h.name} を操作中（残り${rem}機）`;
+          descEl.textContent = '青丸で「移動」、黄枠のビルで「捜索」を行います';
+        } else {
+          titleEl.textContent = `ラウンド${state.round}：警察フェーズ（残り${rem}機）`;
+          descEl.textContent = '行動させるヘリコプターをタップしてください';
+        }
+      } else if (state.phase === 'gameover') {
+        iconEl.textContent = state.winner === 'police' ? '🚨' : '🏆';
+        titleEl.textContent = state.winner === 'police' ? '警察チームの勝利！' : '犯人の完全逃走成功！';
+        descEl.textContent = state.winReason;
+        bannerEl.classList.add(state.winner === 'police' ? 'siren-glow' : 'border-emerald-500');
+        slotEl.innerHTML = `<button onclick="showResultModal()" class="btn-game px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-bold text-white">結果表示</button>`;
+      }
+    }
+
+    function renderBoard() {
+      const showCriminal = shouldShowCriminalInfo();
+      const gridEl = document.getElementById('buildingGrid');
+      const interEl = document.getElementById('intersectionLayer');
+      const pathSvg = document.getElementById('pathOverlay');
+
+      // 選択可能ビルの計算
+      const validCriminalSet = new Set();
+      if (state.phase === 'criminal' && isCriminalHuman() && !state.privacyActive) {
+        getValidCriminalMoves().forEach(m => validCriminalSet.add(`${m.r},${m.c}`));
+      }
+
+      const validSearchSet = new Set();
+      const validMoveSet = new Set();
+      if (state.phase === 'police' && isPoliceHuman() && !state.privacyActive && state.selectedHeliId !== null) {
+        const h = state.helicopters[state.selectedHeliId];
+        if (!h.acted) {
+          getSurroundingBuildings(h.r, h.c).forEach(b => {
+            if (!state.buildings[b.r][b.c].traceRevealed) {
+              validSearchSet.add(`${b.r},${b.c}`);
+            }
+          });
+          getAdjacentIntersections(h.r, h.c).forEach(m => validMoveSet.add(`${m.r},${m.c}`));
+        }
+      }
+
+      // 5x5 ビル描画
+      let bHtml = '';
+      for (let r = 0; r < GRID_SIZE; r++) {
+        for (let c = 0; c < GRID_SIZE; c++) {
+          const b = state.buildings[r][c];
+          const key = `${r},${c}`;
+          const isTall = b.height === 'tall';
+          const isCurrentCar = showCriminal && state.criminalPos && state.criminalPos.r === r && state.criminalPos.c === c;
+          const isLifting = state.liftingCell === key;
+
+          let extraCls = '';
+          if (validCriminalSet.has(key)) extraCls += ' building-selectable-criminal';
+          if (validSearchSet.has(key)) extraCls += ' building-selectable-search';
+          if (isLifting) extraCls += ' building-lifting';
+
+          // ビル上の表示要素（車・痕跡・空捜索メモ）
+          let inner = `<span class="absolute top-1 left-1.5 text-[9px] sm:text-[10px] font-bold text-slate-300/60 pointer-events-none">${coordName(r, c)}</span>`;
+
+          if (isCurrentCar) {
+            inner += `
+              <div class="z-20 flex flex-col items-center justify-center animate-bounce" style="animation-duration:1.8s;">
+                <span class="text-xl sm:text-2xl drop-shadow-[0_2px_6px_rgba(244,63,94,0.9)]">🚗</span>
+                ${state.phase === 'gameover' ? `<span class="text-[9px] px-1 rounded bg-rose-600 text-white font-extrabold -mt-1">R${b.traceRound}</span>` : ''}
+              </div>
+            `;
+          } else if (b.traceRevealed) {
+            const t = getTraceType(b.traceRound);
+            const label = t === 'yellow' ? '1' : t === 'red' ? '6' : (state.phase === 'gameover' ? b.traceRound : '●');
+            inner += `<div class="trace-chip trace-${t}" title="発見済みの痕跡">${label}</div>`;
+          } else if (showCriminal && b.traceRound !== null) {
+            const t = getTraceType(b.traceRound);
+            inner += `<div class="trace-chip trace-${t} trace-hidden-criminal" title="未発見の痕跡（R${b.traceRound}）">${b.traceRound}</div>`;
+          } else if (b.lastEmptySearch !== null && state.phase !== 'gameover') {
+            inner += `<span class="absolute bottom-1 right-1.5 text-[8px] sm:text-[9px] font-bold text-sky-300/70 bg-slate-900/60 px-1 rounded pointer-events-none">R${b.lastEmptySearch}空</span>`;
+          }
+
+          bHtml += `
+            <div class="building-cell">
+              <div class="building ${isTall ? 'building-tall' : 'building-low'} ${extraCls}" onclick="onBuildingClick(${r}, ${c})">
+                ${inner}
+              </div>
+            </div>
+          `;
+        }
+      }
+      gridEl.innerHTML = bHtml;
+
+      // 犯人経路ライン（SVG）
+      if (showCriminal && state.criminalPath.length > 1) {
+        let pts = state.criminalPath.map(p => `${p.c * 20 + 10},${p.r * 20 + 10}`).join(' ');
+        pathSvg.innerHTML = `
+          <polyline points="${pts}" fill="none" stroke="rgba(244, 63, 94, 0.75)" stroke-width="1.2" stroke-dasharray="2,1.5" stroke-linecap="round" stroke-linejoin="round" />
+        `;
+      } else {
+        pathSvg.innerHTML = '';
+      }
+
+      // 4x4 交差点＆ヘリコプター描画
+      let iHtml = '';
+      for (let ir = 0; ir < INTER_SIZE; ir++) {
+        for (let ic = 0; ic < INTER_SIZE; ic++) {
+          const leftPct = (ic + 1) * 20;
+          const topPct = (ir + 1) * 20;
+          const heli = getHeliAt(ir, ic);
+          const key = `${ir},${ic}`;
+
+          const isSetupSelectable = state.phase === 'setup-police' && !heli && state.helicopters.some(h => h.r === null);
+          const isMoveSelectable = validMoveSet.has(key);
+          const selectableCls = (isSetupSelectable || isMoveSelectable) ? 'intersection-selectable' : '';
+
+          let content = '';
+          if (heli) {
+            const isSel = state.selectedHeliId === heli.id;
+            const actedCls = (state.phase === 'police' && heli.acted) ? 'heli-acted' : '';
+            const selCls = isSel ? 'heli-selected' : '';
+            content = `
+              <div class="heli-token bg-gradient-to-br ${heli.bg} border-2 ${heli.ring} ${selCls} ${actedCls}" title="${heli.name}">
+                <svg class="w-4/5 h-4/5 text-white drop-shadow" viewBox="0 0 32 32" fill="none">
+                  <g class="rotor-spin">
+                    <line x1="4" y1="16" x2="28" y2="16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="0.9"/>
+                    <line x1="16" y1="4" x2="16" y2="28" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="0.9"/>
+                  </g>
+                  <circle cx="16" cy="16" r="5.5" fill="currentColor" opacity="0.95"/>
+                  <text x="16" y="18.5" text-anchor="middle" font-size="6.5" font-weight="900" fill="#0f172a">${heli.id + 1}</text>
+                </svg>
+                ${(state.phase === 'police' && heli.acted) ? '<span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-slate-900 border border-emerald-400 text-emerald-400 text-[9px] flex items-center justify-center font-bold">✓</span>' : ''}
+              </div>
+            `;
+          } else {
+            content = `<div class="intersection-dot"></div>`;
+          }
+
+          iHtml += `
+            <div class="intersection-node pointer-events-auto ${selectableCls}" style="left:${leftPct}%; top:${topPct}%;" onclick="onIntersectionClick(${ir}, ${ic})">
+              ${content}
+            </div>
+          `;
+        }
+      }
+      interEl.innerHTML = iHtml;
+    }
+
+    function renderBottomControls() {
+      const container = document.getElementById('bottomControls');
+      if (state.phase === 'setup-police') {
+        const allPlaced = state.helicopters.every(h => h.r !== null);
+        container.innerHTML = `
+          <button onclick="randomizePoliceSetup()" class="btn-game px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-sm shadow">
+            🎲 ランダム配置
+          </button>
+          <button onclick="confirmPoliceSetup()" ${allPlaced ? '' : 'disabled'} class="btn-game px-6 py-2.5 rounded-xl font-extrabold text-sm shadow-lg ${allPlaced ? 'bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white' : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'}">
+            追跡スタート ▶
+          </button>
+        `;
+      } else if (state.phase === 'gameover') {
+        container.innerHTML = `
+          <button onclick="restartSameMode()" class="btn-game px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white font-extrabold text-sm shadow-lg">
+            🔄 もう1回遊ぶ
+          </button>
+          <button onclick="openSetupScreen()" class="btn-game px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-sm shadow">
+            モード変更
+          </button>
+        `;
+      } else {
+        container.innerHTML = `
+          <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] sm:text-xs text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span>移動先（交差点）</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-amber-400 inline-block"></span>捜索先（周囲4ビル）</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded bg-rose-500 inline-block"></span>犯人移動先</span>
+          </div>
+        `;
+      }
+    }
+
+    function renderHeliPanel() {
+      const panel = document.getElementById('heliPanel');
+      const badge = document.getElementById('heliRemainingBadge');
+
+      if (state.phase === 'setup-police') {
+        const placed = state.helicopters.filter(h => h.r !== null).length;
+        badge.textContent = `配置 ${placed}/3`;
+      } else if (state.phase === 'police') {
+        const rem = state.helicopters.filter(h => !h.acted).length;
+        badge.textContent = `残り ${rem}機`;
+      } else {
+        badge.textContent = state.phase === 'gameover' ? '終了' : '待機中';
+      }
+
+      panel.innerHTML = state.helicopters.map(h => {
+        const isSel = state.selectedHeliId === h.id && state.phase === 'police';
+        const statusText = h.r === null
+          ? '未配置'
+          : state.phase === 'police'
+          ? (h.acted ? '行動済 ✓' : (isSel ? '操作中' : '待機'))
+          : '配置済';
+
+        return `
+          <button onclick="selectHeli(${h.id})" class="w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-2.5 ${isSel ? 'bg-slate-800 border-white shadow-md' : 'bg-slate-800/50 border-slate-700/70 hover:bg-slate-800'} ${h.acted && state.phase === 'police' ? 'opacity-55' : ''}">
+            <div class="w-8 h-8 rounded-full bg-gradient-to-br ${h.bg} border ${h.ring} flex items-center justify-center text-white font-extrabold text-xs shrink-0 shadow">
+              ${h.id + 1}
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-extrabold text-white truncate">${h.name}</div>
+              <div class="text-[11px] font-bold ${isSel ? 'text-sky-300' : 'text-slate-400'}">${statusText}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderTraceSummary() {
+      const container = document.getElementById('traceSummary');
+      const badge = document.getElementById('traceCountBadge');
+      const revealed = [];
+      for (let r = 0; r < GRID_SIZE; r++) {
+        for (let c = 0; c < GRID_SIZE; c++) {
+          const b = state.buildings[r][c];
+          if (b.traceRevealed) revealed.push(b);
+        }
+      }
+      badge.textContent = `${revealed.length}個発見`;
+      if (revealed.length === 0) {
+        container.innerHTML = '<span class="text-slate-500">まだ痕跡は見つかっていません</span>';
+        return;
+      }
+      container.innerHTML = revealed.map(b => {
+        const t = getTraceType(b.traceRound);
+        const label = t === 'yellow' ? '黄(R1)' : t === 'red' ? '赤(R6)' : '青';
+        const pillCls = t === 'yellow' ? 'bg-yellow-400/20 text-yellow-300 border-yellow-400/40'
+          : t === 'red' ? 'bg-rose-500/20 text-rose-300 border-rose-400/40'
+          : 'bg-blue-500/20 text-blue-300 border-blue-400/40';
+        return `<span class="px-2 py-1 rounded-lg border font-bold ${pillCls}">${coordName(b.r, b.c)} ${label}</span>`;
+      }).join('');
+    }
+
+    function addLog(actor, text, type = 'info') {
+      if (!state) return;
+      state.logs.unshift({ actor, text, type });
+      if (state.logs.length > 30) state.logs.pop();
+    }
+
+    function renderLogs() {
+      const el = document.getElementById('logContainer');
+      el.innerHTML = state.logs.map(l => {
+        const tagCls = l.type === 'police' ? 'text-sky-300'
+          : l.type === 'criminal' ? 'text-rose-300'
+          : l.type === 'trace' ? 'text-amber-300'
+          : l.type === 'alert' ? 'text-rose-400 font-extrabold'
+          : 'text-slate-400';
+        return `
+          <div class="px-2.5 py-1.5 rounded-lg bg-slate-800/60 border border-slate-700/40 leading-snug">
+            <span class="font-extrabold ${tagCls} mr-1">[${l.actor}]</span>
+            <span class="text-slate-200">${l.text}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* =========================================================================
+       モーダル・トースト
+       ========================================================================= */
+    function showToast(icon, text) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastIcon').textContent = icon;
+      document.getElementById('toastText').textContent = text;
+      toast.classList.remove('opacity-0', 'translate-y-4');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-4');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2400);
+    }
+
+    function showResultModal() {
+      const modal = document.getElementById('resultModal');
+      const card = document.getElementById('resultCard');
+      const emoji = document.getElementById('resultEmoji');
+      const badge = document.getElementById('resultBadge');
+      const title = document.getElementById('resultTitle');
+      const desc = document.getElementById('resultDesc');
+
+      if (state.winner === 'police') {
+        emoji.textContent = '🚨';
+        badge.textContent = 'POLICE VICTORY';
+        badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-sky-500/20 text-sky-300 border border-sky-400/40';
+        title.textContent = '警察チームの勝利！';
+        card.className = 'w-full max-w-md bg-slate-900 border-2 border-sky-500 rounded-3xl p-6 sm:p-7 text-center shadow-2xl';
+      } else {
+        emoji.textContent = '🏎️💨';
+        badge.textContent = 'CRIMINAL VICTORY';
+        badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-rose-500/20 text-rose-300 border border-rose-400/40';
+        title.textContent = '犯人の完全逃走！';
+        card.className = 'w-full max-w-md bg-slate-900 border-2 border-rose-500 rounded-3xl p-6 sm:p-7 text-center shadow-2xl';
+      }
+      desc.textContent = state.winReason;
+      modal.classList.remove('hidden');
+    }
+
+    function closeResultModalToReview() {
+      document.getElementById('resultModal').classList.add('hidden');
+    }
+
+    function openRulesModal() {
+      SFX.click();
+      document.getElementById('rulesModal').classList.remove('hidden');
+    }
+
+    function closeRulesModal() {
+      document.getElementById('rulesModal').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
